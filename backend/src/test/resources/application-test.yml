@@ -1,0 +1,47 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:hr_trainer_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+app:
+  jwt:
+    secret: test-secret-for-unit-and-integration-tests-only-0123456789
+    ttl-minutes: 120
+  cookie:
+    secure: true
+    same-site: Strict
+    name: JWT
+  cors:
+    allowed-origin: http://localhost:3000
+  rate-limit:
+    enabled: true
+    auth-per-minute: 5
+    api-per-minute: 60
+    attempts-per-minute: 10
+  swagger:
+    enabled: true
+  ai:
+    provider: mock
+    base-url: ""
+    api-key: ""
+    model: ""
+    timeout-seconds: 5
+    max-retries: 1
+    retry-backoff-millis: 0
+
+logging:
+  level:
+    root: WARN
+    com.hrroundtrainer: INFO
