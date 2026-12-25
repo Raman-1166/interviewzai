@@ -4,9 +4,9 @@
 FROM node:22-alpine AS build
 WORKDIR /build
 
-# Copy the lockfile first so npm install stays in a cached layer.
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# Install dependencies first so the layer stays cached when src changes.
+COPY package.json ./
+RUN npm install --no-audit --no-fund
 
 COPY tsconfig.json vite.config.ts index.html ./
 COPY src ./src
