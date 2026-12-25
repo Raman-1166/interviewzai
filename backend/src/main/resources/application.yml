@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: hr-round-trainer
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/hr_trainer?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8}
+    username: ${DB_USERNAME:hr_user}
+    password: ${DB_PASSWORD:hr_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: native
+  error:
+    include-message: never
+    include-stacktrace: never
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+
+logging:
+  level:
+    root: INFO
+    com.hrroundtrainer: INFO
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    ttl-minutes: ${JWT_TTL_MINUTES:120}
+  cookie:
+    secure: ${COOKIE_SECURE:true}
+    same-site: ${COOKIE_SAME_SITE:Strict}
+    name: JWT
+  cors:
+    allowed-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:10}
+    api-per-minute: ${RATE_LIMIT_API_PER_MINUTE:60}
+    attempts-per-minute: ${RATE_LIMIT_ATTEMPTS_PER_MINUTE:10}
+  swagger:
+    enabled: ${SWAGGER_ENABLED:true}
+  ai:
+    provider: ${AI_PROVIDER:mock}
+    base-url: ${AI_BASE_URL:}
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:}
+    timeout-seconds: ${AI_TIMEOUT_SECONDS:20}
+    max-retries: ${AI_MAX_RETRIES:2}
+    retry-backoff-millis: ${AI_RETRY_BACKOFF_MS:250}
