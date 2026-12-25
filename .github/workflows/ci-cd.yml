@@ -1,0 +1,144 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  backend:
+    name: Backend Build & Tests (incl. Testcontainers PG16)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: mvn -B -ntp clean verify
+
+  frontend:
+    name: Frontend Typecheck, Brotli Build & Vitest
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - name: Verify Brotli & WebP artifacts exist
+        run: |
+          test -n "$(find dist/assets -name '*.br' -print -quit)"
+          test -f dist/images/hero-coach.webp
+          test -f dist/images/empty-state.webp
+
+  infra-and-security:
+    name: Validate Compose, Backup Scripts & Trivy Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Docker Compose files
+        env:
+          POSTGRES_PASSWORD: ci-placeholder-password
+          REDIS_PASSWORD: ci-placeholder-password
+          JWT_SECRET: ci-placeholder-secret-at-least-32-chars-long
+          BACKUP_PASSPHRASE: ci-placeholder-passphrase
+          GRAFANA_ADMIN_PASSWORD: ci-placeholder-password
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile s3 config -q
+          docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability config -q
+          docker compose -f docker-compose.yml -f docker-compose.backup.yml --profile backup config -q
+      - name: Validate backup scripts syntax
+        run: |
+          bash -n ops/backups/backup-postgres.sh
+          bash -n ops/backups/test-restore.sh
+      - name: Validate Grafana dashboard JSON
+        run: python3 -c "import json; json.load(open('ops/observability/grafana-dashboards/interview-coach-overview.json'))"
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+
+  publish-and-deploy:
+    name: Publish Immutable Images, Health Check & Rollback
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend, infra-and-security]
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & push SHA-tagged images
+        run: |
+          docker build -t "${IMAGE_PREFIX}/backend:${GITHUB_SHA}" ./backend
+          docker build -t "${IMAGE_PREFIX}/frontend:${GITHUB_SHA}" ./frontend
+          docker push "${IMAGE_PREFIX}/backend:${GITHUB_SHA}"
+          docker push "${IMAGE_PREFIX}/frontend:${GITHUB_SHA}"
+      # Requires a server-side override (e.g. docker-compose.prod.yml) mapping backend/worker/frontend
+      # services to ghcr.io/<repo>/{backend,frontend}:${IMAGE_TAG}; base Compose files build locally.
+      - name: Deploy with readiness check and automatic rollback
+        if: vars.DEPLOY_ENABLED == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          install -m 600 <(printf '%s\n' "$DEPLOY_SSH_KEY") /tmp/deploy_key
+          ssh -i /tmp/deploy_key -o StrictHostKeyChecking=yes "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<REMOTE
+          set -euo pipefail
+          cd "${DEPLOY_PATH}"
+          PREV_SHA="\$(cat .deployed_sha 2>/dev/null || echo '')"
+          echo "${GITHUB_SHA}" > .next_sha
+
+          rollback() {
+            echo "[deploy] Health check failed! Rolling back to \${PREV_SHA:-none}" >&2
+            if [[ -n "\$PREV_SHA" ]]; then
+              IMAGE_TAG="\$PREV_SHA" docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile s3 up -d --wait
+              echo "\$PREV_SHA" > .deployed_sha
+            fi
+            exit 1
+          }
+          trap rollback ERR
+
+          IMAGE_TAG="${GITHUB_SHA}" docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile s3 pull
+          IMAGE_TAG="${GITHUB_SHA}" docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile s3 up -d --wait
+
+          for _ in \$(seq 1 12); do
+            if curl -fsS http://127.0.0.1:3000/healthz >/dev/null; then
+              echo "${GITHUB_SHA}" > .deployed_sha
+              echo "[deploy] Deployment healthy on ${GITHUB_SHA}"
+              trap - ERR
+              exit 0
+            fi
+            sleep 5
+          done
+          false
+          REMOTE
+          rm -f /tmp/deploy_key

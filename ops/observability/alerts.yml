@@ -1,0 +1,65 @@
+groups:
+  - name: interview_coach_slo
+    rules:
+      - alert: HighApiP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API P95 latency exceeded 500ms"
+          description: "Overall API P95 latency has stayed above 500ms for 5 minutes."
+
+      - alert: HighApiErrorRate5xx
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5..",uri!~"/actuator.*"}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m])), 0.001)
+          ) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API 5xx error rate above 1%"
+          description: "More than 1% of non-actuator requests returned 5xx over the last 5 minutes."
+
+      - alert: AiCircuitBreakerOpen
+        expr: resilience4j_circuitbreaker_state{name="aiProvider",state="open"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AI provider circuit breaker is OPEN"
+          description: "External AI calls are paused due to repeated failures."
+
+      - alert: BackgroundJobsDeadLetter
+        expr: jobs_dead_letter_count > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Background jobs moved to DEAD_LETTER"
+          description: "One or more async jobs exhausted retries and need inspection."
+
+      - alert: HikariPoolSaturation
+        expr: (hikaricp_connections_active / clamp_min(hikaricp_connections_max, 1)) > 0.85
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database connection pool above 85%"
+          description: "HikariCP active connections are approaching max pool size."
+
+      - alert: DatabaseBackupStale
+        expr: (time() - backup_last_success_timestamp_seconds) > 93600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL backup older than 26 hours"
+          description: "Verify the scheduled pg_dump backup job and restore drill."

@@ -1,113 +1,155 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { listCategories, listQuestions } from '../api/questions';
-import type { Category, Question } from '../api/types';
-import { ErrorBanner } from '../components/ErrorBanner';
-import { errorMessage } from '../utils/format';
+import { api } from '../api/endpoints';
+import type { QuestionDifficulty } from '../api/types';
+import { BookmarkButton } from '../components/BookmarkButton';
+import { EmptyState, ErrorState, Pagination, SkeletonCard } from '../components/UiStates';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 
 export function QuestionsPage() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [selected, setSelected] = useState('');
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [difficulty, setDifficulty] = useState<QuestionDifficulty | ''>('');
+  const [page, setPage] = useState(0);
+  const debouncedSearch = useDebouncedValue(search, 300);
 
-  useEffect(() => {
-    let cancelled = false;
-    listCategories()
-      .then((list) => {
-        if (!cancelled) {
-          setCategories(list);
-        }
-      })
-      .catch(() => {
-        // The chips are optional. The question list below shows its own error.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
+  const categoriesQuery = useQuery({
+    queryKey: ['questions', 'categories'],
+    queryFn: api.questions.categories,
+    staleTime: 10 * 60_000,
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    listQuestions(selected || undefined)
-      .then((list) => {
-        if (!cancelled) {
-          setQuestions(list);
-        }
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setError(errorMessage(e));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selected, reloadKey]);
+  const questionsQuery = useQuery({
+    queryKey: ['questions', 'list', debouncedSearch, category, difficulty, page],
+    queryFn: () => api.questions.list({ q: debouncedSearch, category, difficulty, page, size: 12 }),
+  });
 
-  const totalCount = categories.reduce((sum, category) => sum + category.count, 0);
+  const resetFilters = () => {
+    setSearch('');
+    setCategory('');
+    setDifficulty('');
+    setPage(0);
+  };
 
   return (
-    <section>
-      <div className="page-head">
-        <h1>Practise questions</h1>
-        <p className="muted">Pick a question. Type your answer. Get feedback on clarity, structure and length.</p>
+    <div className="stack">
+      <div className="page-header">
+        <div>
+          <h1>Question Bank</h1>
+          <p>Browse HR questions, bookmark favorites, and launch focused Training Mode drills.</p>
+        </div>
       </div>
 
-      <div className="chips" role="group" aria-label="Filter by category">
-        <button
-          type="button"
-          className={`chip ${selected === '' ? 'chip-active' : ''}`}
-          aria-pressed={selected === ''}
-          onClick={() => setSelected('')}
-        >
-          All <span className="chip-count">{totalCount}</span>
-        </button>
-        {categories.map((category) => (
+      <div className="card stack">
+        <div className="grid-3">
+          <div className="field">
+            <label htmlFor="q-search">Search questions</label>
+            <input
+              id="q-search"
+              type="search"
+              placeholder="e.g. deadline, conflict, initiative…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="q-difficulty">Difficulty</label>
+            <select
+              id="q-difficulty"
+              value={difficulty}
+              onChange={(e) => {
+                setDifficulty(e.target.value as QuestionDifficulty | '');
+                setPage(0);
+              }}
+            >
+              <option value="">All difficulties</option>
+              <option value="EASY">Easy</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="HARD">Hard</option>
+            </select>
+          </div>
+          <div className="field" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-secondary" onClick={resetFilters}>Clear filters</button>
+          </div>
+        </div>
+
+        <div className="chips" role="group" aria-label="Filter by category">
           <button
-            key={category.name}
             type="button"
-            className={`chip ${selected === category.name ? 'chip-active' : ''}`}
-            aria-pressed={selected === category.name}
-            onClick={() => setSelected(category.name)}
+            className={`chip ${category === '' ? 'active' : ''}`}
+            onClick={() => { setCategory(''); setPage(0); }}
           >
-            {category.name} <span className="chip-count">{category.count}</span>
+            All categories
           </button>
-        ))}
+          {(categoriesQuery.data ?? []).map((cat) => (
+            <button
+              key={cat.category}
+              type="button"
+              className={`chip ${category === cat.category ? 'active' : ''}`}
+              onClick={() => { setCategory(cat.category); setPage(0); }}
+            >
+              {cat.category} ({cat.count})
+            </button>
+          ))}
+        </div>
       </div>
 
-      {error && <ErrorBanner message={error} onRetry={() => setReloadKey((key) => key + 1)} />}
-
-      {loading ? (
-        <p className="page-loading">Loading questions...</p>
-      ) : questions.length === 0 && !error ? (
-        <p className="muted">No questions found in this category.</p>
+      {questionsQuery.isLoading ? (
+        <div className="grid-2">
+          <SkeletonCard lines={3} />
+          <SkeletonCard lines={3} />
+          <SkeletonCard lines={3} />
+          <SkeletonCard lines={3} />
+        </div>
+      ) : questionsQuery.isError ? (
+        <ErrorState message="Could not load questions." onRetry={() => questionsQuery.refetch()} />
+      ) : questionsQuery.data!.items.length === 0 ? (
+        <EmptyState
+          title="No questions match those filters"
+          description="Try broadening your search or clearing the category/difficulty filters."
+          action={<button type="button" className="btn btn-secondary" onClick={resetFilters}>Clear filters</button>}
+        />
       ) : (
-        <ul className="question-grid">
-          {questions.map((question) => (
-            <li key={question.id} className="card question-card">
-              <span className="badge">{question.category}</span>
-              <h2 className="question-text">{question.questionText}</h2>
-              <Link
-                className="btn btn-primary"
-                to={`/practice/${question.id}`}
-                state={{ question }}
-              >
-                Practise this question
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="grid-2">
+            {questionsQuery.data!.items.map((q) => (
+              <article key={q.id} className="card interactive stack" style={{ justifyContent: 'space-between' }}>
+                <div className="stack" style={{ gap: 10 }}>
+                  <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                    <div className="row">
+                      <span className="badge badge-primary">{q.category}</span>
+                      <span className="badge badge-neutral">{q.difficulty}</span>
+                    </div>
+                    <BookmarkButton type="QUESTION" targetId={q.id} label="question" />
+                  </div>
+                  <h3 style={{ margin: 0, fontSize: 16, lineHeight: 1.4 }}>{q.questionText}</h3>
+                  {q.evaluationHint && <p className="field-hint">{q.evaluationHint}</p>}
+                </div>
+                <div className="row-between">
+                  <div className="row">
+                    {q.tags.slice(0, 3).map((tag) => (
+                      <span key={tag} className="badge badge-neutral">#{tag}</span>
+                    ))}
+                  </div>
+                  <Link className="btn btn-primary btn-sm" to={`/training?questionId=${q.id}`}>
+                    Practice
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+          <Pagination
+            page={questionsQuery.data!.page}
+            totalPages={questionsQuery.data!.totalPages}
+            totalItems={questionsQuery.data!.totalItems}
+            onPageChange={setPage}
+          />
+        </>
       )}
-    </section>
+    </div>
   );
 }

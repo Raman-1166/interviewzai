@@ -1,0 +1,126 @@
+# Production-like horizontal scaling override.
+# Runs 2 stateless API replicas behind Nginx least_conn load balancer, plus MinIO (S3)
+# which is REQUIRED when running multiple backend replicas so uploads are shared.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile s3 up --build
+
+x-api-env: &api-env
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+  DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-interview_coach}
+  DB_USERNAME: ${POSTGRES_USER:-coach_user}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (at least 32 characters)}
+  ACCESS_TOKEN_TTL_MINUTES: ${ACCESS_TOKEN_TTL_MINUTES:-15}
+  REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
+  COOKIE_SECURE: ${COOKIE_SECURE:-true}
+  COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-Lax}
+  FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+  MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
+  MAIL_HOST: ${MAIL_HOST:-mailpit}
+  MAIL_PORT: ${MAIL_PORT:-1025}
+  MAIL_FROM: ${MAIL_FROM:-no-reply@interviewcoach.local}
+  STORAGE_PROVIDER: s3
+  S3_ENDPOINT: http://minio:9000
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-interview-coach}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin-change-me}
+  RATE_LIMIT_ENABLED: "true"
+  SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+  AI_PROVIDER: ${AI_PROVIDER:-mock}
+  AI_BASE_URL: ${AI_BASE_URL:-}
+  AI_API_KEY: ${AI_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-}
+  REALTIME_PROVIDER: ${REALTIME_PROVIDER:-mock}
+
+services:
+  # Disable single-replica backend when scaling horizontally
+  backend:
+    profiles: ["disabled-single"]
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-02-21T16-00-46Z
+    profiles: ["s3"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${S3_ACCESS_KEY:-minioadmin} $${S3_SECRET_KEY:-minioadmin-change-me};
+      mc mb --ignore-existing local/$${S3_BUCKET:-interview-coach};
+      exit 0;
+      "
+    networks:
+      - app-net
+
+  backend-1:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *api-env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    networks:
+      - app-net
+
+  backend-2:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *api-env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    networks:
+      - app-net
+
+  worker:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      STORAGE_PROVIDER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-interview-coach}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin-change-me}
+
+  frontend:
+    depends_on: !override
+      backend-1:
+        condition: service_healthy
+      backend-2:
+        condition: service_healthy
+    volumes:
+      - ./frontend/nginx.scale.conf:/etc/nginx/nginx.conf:ro

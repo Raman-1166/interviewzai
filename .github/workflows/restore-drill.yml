@@ -1,0 +1,19 @@
+name: Monthly Restore Drill
+
+on:
+  schedule:
+    - cron: "0 4 1 * *"
+  workflow_dispatch:
+
+jobs:
+  restore-drill:
+    if: vars.RESTORE_DRILL_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run PostgreSQL restore verification drill
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          echo "Download latest encrypted dump from object storage to ./backups before calling test-restore.sh."
+          bash ops/backups/test-restore.sh ./backups

@@ -1,16 +1,27 @@
-import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import { useAuth } from './AuthContext';
+import { SkeletonCard } from '../components/UiStates';
 
-export function ProtectedRoute({ children }: { children: ReactNode }) {
+export function ProtectedRoute({ children, requireAdmin = false }: { children: ReactNode; requireAdmin?: boolean }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
-    return <p className="page-loading container">Checking your session...</p>;
+    return (
+      <main className="page-shell" style={{ maxWidth: 960, margin: '40px auto', padding: '0 20px' }}>
+        <SkeletonCard lines={4} />
+      </main>
+    );
   }
+
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
+
+  if (requireAdmin && user.role !== 'ADMIN') {
+    return <Navigate to="/" replace />;
+  }
+
   return <>{children}</>;
 }

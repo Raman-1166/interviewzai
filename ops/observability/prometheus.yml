@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: interview-coach-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["backend:8080"]
+      # When running docker-compose.scale.yml, replace the line above with:
+      # - targets: ["backend-1:8080", "backend-2:8080"]
+
+  - job_name: interview-coach-worker
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["worker:8080"]

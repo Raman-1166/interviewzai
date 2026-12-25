@@ -1,83 +1,102 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ErrorBanner } from '../components/ErrorBanner';
+import { ErrorState } from '../components/UiStates';
 
 export function LoginPage() {
-  const { user, login } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '/';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  if (user) {
-    return <Navigate to={from} replace />;
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
       await login(email.trim(), password);
       navigate(from, { replace: true });
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to sign in.');
     } finally {
       setSubmitting(false);
     }
-  }
+  };
 
   return (
     <div className="auth-page">
-      <div className="card auth-card">
-        <div className="auth-brand">
-          <span className="brand-mark">HR</span>
-          <span>HR Round Trainer</span>
+      <aside className="auth-hero" aria-label="AI HR Interview Coach overview">
+        <img
+          src="/images/hero-coach.webp"
+          alt="Minimal illustration of a microphone, audio waveform, resume card, and rating badge"
+          width={800}
+          height={600}
+          decoding="async"
+        />
+        <div style={{ maxWidth: 420 }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: 24 }}>Practice realistic HR interviews with clarity</h2>
+          <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+            Upload your resume, answer 10–12 tailored questions by voice or text, and improve across
+            relevance, clarity, structure, length, and resume consistency.
+          </p>
         </div>
-        <h1>Welcome back</h1>
-        <p className="muted">Sign in and keep practising your answers.</p>
+      </aside>
 
-        {error && <ErrorBanner message={error} />}
-
-        <form onSubmit={(event) => void handleSubmit(event)} noValidate>
-          <div className="field">
-            <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="ana@example.com"
-            />
+      <main className="auth-form-pane">
+        <div className="auth-card stack">
+          <div className="row">
+            <span className="brand-mark" aria-hidden="true">IC</span>
+            <strong style={{ fontSize: 18 }}>AI HR Interview Coach</strong>
           </div>
-          <div className="field">
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
+          <div>
+            <h1 style={{ margin: '0 0 4px', fontSize: 24 }}>Sign in</h1>
+            <p style={{ margin: 0, color: 'var(--text-muted)' }}>Welcome back. Pick up where you left off.</p>
           </div>
-          <button type="submit" className="btn btn-primary btn-full" disabled={submitting}>
-            {submitting ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
 
-        <p className="auth-switch muted">
-          New here? <Link to="/register">Create an account</Link>
-        </p>
-      </div>
+          {error && <ErrorState message={error} />}
+
+          <form className="stack" onSubmit={onSubmit}>
+            <div className="field">
+              <label htmlFor="login-email">Email</label>
+              <input
+                id="login-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <div className="row-between">
+                <label htmlFor="login-password">Password</label>
+                <Link to="/forgot-password" style={{ fontSize: 13 }}>Forgot password?</Link>
+              </div>
+              <input
+                id="login-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)', textAlign: 'center' }}>
+            New here? <Link to="/register">Create an account</Link>
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

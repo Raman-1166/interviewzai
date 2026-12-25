@@ -1,0 +1,42 @@
+# Optional automated daily PostgreSQL backup sidecar.
+# Enable with:
+#   docker compose -f docker-compose.yml -f docker-compose.backup.yml --profile backup up -d
+
+services:
+  pg-backup:
+    image: postgres:16-alpine
+    profiles: ["backup"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-interview_coach}
+      POSTGRES_USER: ${POSTGRES_USER:-coach_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?Set BACKUP_PASSPHRASE in .env}
+      BACKUP_DIR: /backups
+      BACKUP_METRICS_FILE: /metrics/backup.prom
+      RETENTION_DAILY_DAYS: ${RETENTION_DAILY_DAYS:-7}
+      RETENTION_WEEKLY_DAYS: ${RETENTION_WEEKLY_DAYS:-28}
+      RETENTION_MONTHLY_DAYS: ${RETENTION_MONTHLY_DAYS:-90}
+    volumes:
+      - ./ops/backups/backup-postgres.sh:/usr/local/bin/backup-postgres.sh:ro
+      - pg-backups:/backups
+      - backup-metrics:/metrics
+    entrypoint: >
+      /bin/sh -c "
+      apk add --no-cache bash openssl coreutils >/dev/null &&
+      while true; do
+        bash /usr/local/bin/backup-postgres.sh || echo '[backup] FAILED — check logs' >&2;
+        sleep 86400;
+      done
+      "
+    networks:
+      - app-net
+
+volumes:
+  pg-backups:
+  backup-metrics:

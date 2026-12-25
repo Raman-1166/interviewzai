@@ -1,10 +1,19 @@
 spring:
   application:
-    name: hr-round-trainer
+    name: ai-hr-interview-coach
+  threads:
+    virtual:
+      enabled: true
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/hr_trainer?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8}
-    username: ${DB_USERNAME:hr_user}
-    password: ${DB_PASSWORD:hr_password}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/interview_coach}
+    username: ${DB_USERNAME:coach_user}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:4}
+      connection-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 1800000
   jpa:
     open-in-view: false
     hibernate:
@@ -13,47 +22,123 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+        format_sql: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
   flyway:
     enabled: true
     locations: classpath:db/migration
+    baseline-on-migrate: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   jackson:
     default-property-inclusion: non_null
+    deserialization:
+      fail-on-unknown-properties: false
 
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
   forward-headers-strategy: native
   error:
     include-message: never
     include-stacktrace: never
+    include-binding-errors: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,redis
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      sla:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,3s
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    enabled: ${OTEL_TRACING_ENABLED:false}
+    sampling:
+      probability: ${OTEL_SAMPLE_RATE:0.1}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://otel-collector:4318/v1/traces}
 
 springdoc:
   swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
   api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
 
 logging:
   level:
     root: INFO
-    com.hrroundtrainer: INFO
+    com.interviewcoach: INFO
+    org.hibernate.SQL: WARN
 
 app:
   jwt:
-    secret: ${JWT_SECRET}
-    ttl-minutes: ${JWT_TTL_MINUTES:120}
+    secret: ${JWT_SECRET:}
+    access-ttl-minutes: ${ACCESS_TOKEN_TTL_MINUTES:15}
+    refresh-ttl-days: ${REFRESH_TOKEN_TTL_DAYS:7}
   cookie:
     secure: ${COOKIE_SECURE:true}
-    same-site: ${COOKIE_SAME_SITE:Strict}
-    name: JWT
+    same-site: ${COOKIE_SAME_SITE:Lax}
+    access-name: ${COOKIE_ACCESS_NAME:access_token}
+    refresh-name: ${COOKIE_REFRESH_NAME:refresh_token}
+    refresh-path: ${COOKIE_REFRESH_PATH:/api/v1/auth}
   cors:
-    allowed-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
+    allowed-origins: ${FRONTEND_ORIGIN:http://localhost:3000}
+  auth:
+    require-email-verification-for-features: ${REQUIRE_EMAIL_VERIFICATION_FOR_FEATURES:true}
+    argon2-salt-length: 16
+    argon2-hash-length: 32
+    argon2-parallelism: ${ARGON2_PARALLELISM:1}
+    argon2-memory-kb: ${ARGON2_MEMORY_KB:65536}
+    argon2-iterations: ${ARGON2_ITERATIONS:3}
+    verify-token-ttl-hours: 24
+    reset-token-ttl-minutes: 30
+  storage:
+    provider: ${STORAGE_PROVIDER:local}
+    local-dir: ${STORAGE_LOCAL_DIR:./data/uploads}
+    max-upload-bytes: 5242880
+    s3-endpoint: ${S3_ENDPOINT:}
+    s3-region: ${S3_REGION:us-east-1}
+    s3-bucket: ${S3_BUCKET:}
+    s3-access-key: ${S3_ACCESS_KEY:}
+    s3-secret-key: ${S3_SECRET_KEY:}
+  mail:
+    provider: ${MAIL_PROVIDER:mock}
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:no-reply@interviewcoach.local}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:10}
-    api-per-minute: ${RATE_LIMIT_API_PER_MINUTE:60}
-    attempts-per-minute: ${RATE_LIMIT_ATTEMPTS_PER_MINUTE:10}
+    api-per-minute: ${RATE_LIMIT_API_PER_MINUTE:120}
+    ai-per-minute: ${RATE_LIMIT_AI_PER_MINUTE:10}
   swagger:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
   ai:
     provider: ${AI_PROVIDER:mock}
     base-url: ${AI_BASE_URL:}
@@ -62,3 +147,5 @@ app:
     timeout-seconds: ${AI_TIMEOUT_SECONDS:20}
     max-retries: ${AI_MAX_RETRIES:2}
     retry-backoff-millis: ${AI_RETRY_BACKOFF_MS:250}
+  realtime:
+    provider: ${REALTIME_PROVIDER:mock}

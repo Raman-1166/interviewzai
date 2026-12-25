@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration scan="false">
+    <conversionRule conversionWord="maskedMsg"
+                    converterClass="com.interviewcoach.common.logging.PiiMaskingConverter"/>
+
+    <springProfile name="dev,test">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{requestId:-}] [%X{traceId:-}] %logger{36} - %maskedMsg%n</pattern>
+            </encoder>
+        </appender>
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="!dev &amp; !test">
+        <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+                <providers>
+                    <timestamp>
+                        <fieldName>timestamp</fieldName>
+                        <timeZone>UTC</timeZone>
+                    </timestamp>
+                    <logLevel>
+                        <fieldName>level</fieldName>
+                    </logLevel>
+                    <loggerName>
+                        <fieldName>logger</fieldName>
+                    </loggerName>
+                    <pattern>
+                        <omitEmptyFields>true</omitEmptyFields>
+                        <pattern>
+                            {
+                              "service": "ai-hr-interview-coach",
+                              "message": "%maskedMsg",
+                              "requestId": "%X{requestId}",
+                              "traceId": "%X{traceId}",
+                              "spanId": "%X{spanId}",
+                              "userId": "%X{userId}",
+                              "method": "%X{method}",
+                              "path": "%X{path}",
+                              "status": "%X{status}",
+                              "latencyMs": "%X{latencyMs}"
+                            }
+                        </pattern>
+                    </pattern>
+                    <stackTrace>
+                        <fieldName>exception</fieldName>
+                        <throwableConverter class="com.interviewcoach.common.logging.PiiMaskingThrowableConverter">
+                            <maxDepthPerThrowable>20</maxDepthPerThrowable>
+                            <maxLength>4096</maxLength>
+                            <rootCauseFirst>true</rootCauseFirst>
+                        </throwableConverter>
+                    </stackTrace>
+                </providers>
+            </encoder>
+        </appender>
+        <root level="INFO">
+            <appender-ref ref="JSON"/>
+        </root>
+    </springProfile>
+</configuration>
